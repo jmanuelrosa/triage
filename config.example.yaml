@@ -6,10 +6,14 @@
 # Reload after edits via the menu bar (or kill & relaunch Triage).
 # Match semantics:
 #   - First matching rule wins, top-down.
-#   - host / path / source_app / cwd are independently optional. Missing field
+#   - host / path / source_app / slack_workspace / cwd are independently optional. Missing field
 #     = match anything.
 #   - host and path support `*` glob (case-insensitive, anchored).
 #   - source_app matches against either the bundle ID or the app's display name.
+#   - slack_workspace matches the Slack workspace on screen when the link was
+#     clicked, by domain (`acme` from acme.slack.com), display name, or team ID.
+#     Supports `*`. Read from Slack's storage/root-state.json; unknown
+#     workspace = no match.
 #   - cwd matches the working directory of the process that produced the URL.
 #     Supports `~` and `*`. Resolved from /usr/bin/open's parent (terminal
 #     invocations) and, for loopback URLs, from the process listening on the
@@ -65,7 +69,13 @@ rules:
     path: "/3bitslost-team/*"
     browser: chrome_3bits
 
-  # Source-app shortcut: work Slack → work browser, regardless of URL
+  # Per-workspace Slack routing. Must come before the catch-all Slack rule.
+  - slack_workspace: acme
+    browser: helium
+  - slack_workspace: "3bitslost*"
+    browser: chrome_3bits
+
+  # Source-app shortcut: any other Slack workspace → work browser, regardless of URL
   - source_app: Slack
     browser: helium
 

@@ -366,4 +366,48 @@ struct RuleMatcherTests {
             RuleMatcher.firstMatch(rules: rules, for: personalContext)?.browser == "personal"
         )
     }
+
+    // MARK: - Slack workspace matching
+
+    private static let acme = SlackWorkspace(id: "T001", name: "Acme Corp", domain: "acme")
+
+    @Test(arguments: ["acme", "Acme Corp", "T001", "acme*", "ACME"])
+    func slackWorkspace_matchesDomainNameOrID(pattern: String) {
+        let rule = Rule(slackWorkspace: pattern, browser: "brave")
+        let context = MatchContext(host: "example.com", path: "/", slackWorkspace: Self.acme)
+        #expect(RuleMatcher.firstMatch(rules: [rule], for: context) == rule)
+    }
+
+    @Test func slackWorkspace_otherWorkspaceDoesNotMatch() {
+        let rule = Rule(slackWorkspace: "globex", browser: "brave")
+        let context = MatchContext(host: "example.com", path: "/", slackWorkspace: Self.acme)
+        #expect(RuleMatcher.firstMatch(rules: [rule], for: context) == nil)
+    }
+
+    /// Links from other apps, or an unreadable Slack state, carry no workspace.
+    @Test func slackWorkspace_unknownWorkspaceNeverMatches() {
+        let rule = Rule(slackWorkspace: "*", browser: "brave")
+        let context = MatchContext(host: "example.com", path: "/", sourceAppName: "Slack")
+        #expect(RuleMatcher.firstMatch(rules: [rule], for: context) == nil)
+    }
+
+    @Test func slackWorkspace_routesEachWorkspaceToItsBrowser() {
+        let rules = [
+            Rule(slackWorkspace: "acme", browser: "brave"),
+            Rule(slackWorkspace: "globex", browser: "chrome"),
+            Rule(sourceApp: "Slack", browser: "safari"),
+        ]
+        let globex = SlackWorkspace(id: "T002", name: "Globex", domain: "globex")
+        func route(_ workspace: SlackWorkspace?) -> String? {
+            let context = MatchContext(
+                host: "example.com", path: "/",
+                sourceBundleID: SlackWorkspaceResolver.slackBundleID, sourceAppName: "Slack",
+                slackWorkspace: workspace
+            )
+            return RuleMatcher.firstMatch(rules: rules, for: context)?.browser
+        }
+        #expect(route(Self.acme) == "brave")
+        #expect(route(globex) == "chrome")
+        #expect(route(nil) == "safari")
+    }
 }

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `slack_workspace` rule matcher: route links by the Slack workspace that was on screen when you clicked them, matched against the workspace's domain (`acme` from `acme.slack.com`), display name, or team ID, with `*` glob support. Triage reads the selected workspace from Slack's `storage/root-state.json` (direct-download and Mac App Store builds), only for links coming from Slack and only when a rule uses the field. An unreadable or unknown workspace never matches, so the link falls through to the next rule. URL-handler logs now include a `slack-workspace=` tag.
 - Status-bar menu shows the running version as a disabled header at the top (e.g. `Triage 0.3.1`). Reads `CFBundleShortVersionString` from `Info.plist` at menu-build time, so the label tracks whatever bundle is actually running. Rendered in the small system font so the row reads as metadata rather than a peer of the action items below.
 
 ### Changed

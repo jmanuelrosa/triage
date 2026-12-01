@@ -31,6 +31,15 @@ public extension Rule {
             guard let contextCwd = context.cwd else { return false }
             guard Glob.matchPath(cwd, against: contextCwd) else { return false }
         }
+        if let slackWorkspace = slackWorkspace {
+            // Strict like cwd: an unknown workspace never matches, so a link
+            // from another app or an unreadable Slack state falls through.
+            guard let workspace = context.slackWorkspace else { return false }
+            let candidates = [workspace.domain, workspace.name, workspace.id].compactMap { $0 }
+            guard candidates.contains(where: { Glob.match(slackWorkspace, against: $0) }) else {
+                return false
+            }
+        }
         return true
     }
 }

@@ -8,7 +8,7 @@ No picker. No dock icon. No Node runtime. ~500 lines of Swift, single-digit MB o
 
 ## 🌟 Highlights
 
-- **Rule-based, never asks.** Routes by URL host, path, source app, or terminal cwd — first-match-wins. You write the rules once; Triage just obeys.
+- **Rule-based, never asks.** Routes by URL host, path, source app, Slack workspace, or terminal cwd — first-match-wins. You write the rules once; Triage just obeys.
 - **First-class Chrome profile support.** Use friendly names in YAML (`"Work [Dev]"`), or internal names such as `Profile 4` if you do not want to grant Application Data access.
 - **Native, lightweight, invisible.** Pure Swift, no Node/Electron. Status-bar item only — no dock icon, no main window. Sleeping process at rest.
 - **Live config reload.** Edit `~/.config/triage/config.yaml`; Triage picks up the change on save. Broken YAML pops a modal alert and writes a plain-text log so you know.
@@ -75,6 +75,11 @@ rules:
   - source_app: Slack
     browser: work_general
 
+  # Links clicked in a specific Slack workspace, matched by domain, name, or ID.
+  # Place these above any broader `source_app: Slack` rule.
+  - slack_workspace: acme
+    browser: work_dev
+
   # Anything opened from a work checkout (terminal commands, `npm run dev`,
   # `gh pr view -w`, …) goes to the work browser.
   - cwd: "~/Developer/work/*"
@@ -84,11 +89,12 @@ rules:
 Match rules:
 
 - First matching rule wins, top-down.
-- `host`, `path`, `source_app`, and `cwd` are all optional. Missing field = match anything.
+- `host`, `path`, `source_app`, `slack_workspace`, and `cwd` are all optional. Missing field = match anything.
 - `host` and `path` support `*` glob (case-insensitive, anchored both ends).
 - `source_app` matches against either the bundle ID (`com.tinyspeck.slackmacgap`) or the app's display name (`Slack`).
 - `cwd` matches the working directory the URL was opened from. Works for terminal commands (`open <url>`, `gh pr view -w`, …) and for dev-server auto-opens of loopback URLs (`npm run dev` → `http://localhost:3000/`). Recognised as loopback: `localhost`, `127.0.0.1`, `::1`, plus anything ending in `.local`, `.localhost`, or `.test`. For bare `/etc/hosts` aliases like `my-test-app`, add them to the optional `loopback_aliases:` field at the top of the config — see [`config.example.yaml`](./config.example.yaml).
-- A rule with no `host`/`path`/`source_app`/`cwd` is a valid catch-all.
+- `slack_workspace` matches the Slack workspace that was on screen when you clicked, against its domain (`acme` from `acme.slack.com`), display name, or team ID, with `*` glob support. Triage reads the selection from Slack's `storage/root-state.json`, only for links coming from Slack and only when a rule uses this field. That file is Slack internals, so a Slack update can break it; when the workspace can't be read, `slack_workspace` rules don't match and the link falls through to the next rule.
+- A rule with no `host`/`path`/`source_app`/`slack_workspace`/`cwd` is a valid catch-all.
 
 ### Chrome profile access
 
