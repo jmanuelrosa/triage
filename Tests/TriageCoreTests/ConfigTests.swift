@@ -38,6 +38,19 @@ struct ConfigTests {
         #expect(browser.profile == "Jose Manuel [Dev]")
     }
 
+    @Test func parse_slackWorkspaceRule() throws {
+        let yaml = """
+        browsers:
+          brave:
+            bundle_id: com.brave.Browser
+        rules:
+          - slack_workspace: acme
+            browser: brave
+        """
+        let config = try Config.parse(yaml: yaml)
+        #expect(config.rules[0].slackWorkspace == "acme")
+    }
+
     @Test func parse_snakeCaseFieldsMapped() throws {
         let yaml = """
         browsers:

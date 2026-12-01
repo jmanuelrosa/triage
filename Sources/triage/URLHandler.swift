@@ -21,6 +21,7 @@ struct URLHandler {
     let chromeLocalStateURL: URL
     let ownBundleID: String
     let cwdResolver: CwdResolving
+    let slackRootStateURLs: [URL]
     let profileResolutionFailure: (Error) -> Void
 
     init(
@@ -29,6 +30,7 @@ struct URLHandler {
         chromeLocalStateURL: URL = ChromeProfileResolver.defaultLocalStateURL,
         ownBundleID: String = Bundle.main.bundleIdentifier ?? "com.jmrosamoncayo.triage",
         cwdResolver: CwdResolving = SystemCwdResolver(),
+        slackRootStateURLs: [URL] = SlackWorkspaceResolver.defaultRootStateURLs,
         profileResolutionFailure: @escaping (Error) -> Void = { _ in }
     ) {
         self.configURL = configURL
@@ -36,6 +38,7 @@ struct URLHandler {
         self.chromeLocalStateURL = chromeLocalStateURL
         self.ownBundleID = ownBundleID
         self.cwdResolver = cwdResolver
+        self.slackRootStateURLs = slackRootStateURLs
         self.profileResolutionFailure = profileResolutionFailure
     }
 
@@ -55,11 +58,14 @@ struct URLHandler {
         let (resolvedCwd, cwdSource) = resolveCwd(
             parsedURL: parsed, senderPID: senderPID, config: config
         )
+        let slackWorkspace = resolveSlackWorkspace(sourceBundleID: sourceBundleID, config: config)
+        let slackDescription = slackWorkspace.map { $0.domain ?? $0.name ?? $0.id } ?? "?"
 
         log.info("""
         url=\(rawURL, privacy: .public)
           sender=\(sourceAppName ?? "?", privacy: .public) [\(sourceBundleID ?? "?", privacy: .public)] pid=\(senderPID, privacy: .public)
           cwd=\(resolvedCwd ?? "?", privacy: .public) cwd-source=\(cwdSource, privacy: .public)
+          slack-workspace=\(slackDescription, privacy: .public)
         """)
 
         let context = MatchContext(
@@ -67,7 +73,8 @@ struct URLHandler {
             path: parsed.path.isEmpty ? "/" : parsed.path,
             sourceBundleID: sourceBundleID,
             sourceAppName: sourceAppName,
-            cwd: resolvedCwd
+            cwd: resolvedCwd,
+            slackWorkspace: slackWorkspace
         )
 
         var browser = resolveBrowser(config: config, context: context)
@@ -111,6 +118,24 @@ struct URLHandler {
             return (cwd, "port")
         }
         return (nil, "none")
+    }
+
+    /// Reads Slack's state only when a rule needs it, so users without
+    /// `slack_workspace` rules never meet macOS's app-data access prompt.
+    private func resolveSlackWorkspace(sourceBundleID: String?, config: Config) -> SlackWorkspace? {
+        guard let sourceBundleID,
+              sourceBundleID.caseInsensitiveCompare(SlackWorkspaceResolver.slackBundleID) == .orderedSame,
+              config.rules.contains(where: { $0.slackWorkspace != nil })
+        else { return nil }
+
+        do {
+            return try SlackWorkspaceResolver.load(from: slackRootStateURLs)
+        } catch {
+            let description = String(describing: error)
+            log.error("Slack workspace resolution failed: \(description, privacy: .public)")
+            FileLog.error("Slack workspace resolution failed, slack_workspace rules will not match: \(description)")
+            return nil
+        }
     }
 
     private func loadConfigOrEmpty() -> Config {
