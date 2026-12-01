@@ -9,6 +9,8 @@ export default defineConfig({
   site: 'https://jmanuelrosa.github.io',
   base: '/triage/',
   trailingSlash: 'ignore',
+  // Astro 7's default ('jsx') strips the spaces around inline <code> in the copy.
+  compressHTML: true,
   integrations: [sitemap()],
   vite: {
     plugins: [tailwindcss()],
