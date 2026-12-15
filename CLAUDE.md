@@ -16,7 +16,7 @@ swift test --filter <TestName>      # run a single test or suite
 ./Scripts/build.sh                  # build Triage.app (release, native arch)
 ./Scripts/build.sh debug            # debug config (faster compile)
 UNIVERSAL=1 ./Scripts/build.sh      # universal binary; needs full Xcode (CI uses this)
-./Scripts/release.sh <version>      # bump Info.plist, commit, tag — triggers release.yml
+./Scripts/release.sh --adhoc 0.4.1  # package locally without publishing; see docs/release.md
 ```
 
 After building locally, install + register so LaunchServices sees the new bundle:

@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
-# Triage installer — fetches the latest GitHub release, copies Triage.app to
-# /Applications, strips the Gatekeeper quarantine attribute, registers with
-# LaunchServices, and launches the app.
-#
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/jmanuelrosa/triage/main/Scripts/install.sh | bash
-#
-# Or download and inspect first:
-#   curl -fsSL https://raw.githubusercontent.com/jmanuelrosa/triage/main/Scripts/install.sh -o install.sh
-#   less install.sh
-#   bash install.sh
+# Installs the latest GitHub release if it is 1.0 or later and Gatekeeper
+# confirms that the extracted app is Developer ID signed and notarized.
 
 set -euo pipefail
 
@@ -23,27 +14,30 @@ if [ "$(uname -s)" != "Darwin" ]; then
     exit 1
 fi
 
-# Need /Applications writable. On most personal Macs this is fine; on shared
-# machines it may need sudo.
-if [ ! -w "${INSTALL_DIR}" ]; then
-    echo "✗ ${INSTALL_DIR} is not writable. Re-run with: curl ... | sudo bash"
-    exit 1
-fi
-
 echo "→ Fetching latest Triage release metadata…"
 release_json=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest")
 
-asset_url=$(echo "$release_json" \
-    | grep -o '"browser_download_url": *"[^"]*\.zip"' \
-    | head -1 \
-    | sed 's/.*"\(https[^"]*\)"/\1/')
-
-tag=$(echo "$release_json" \
-    | grep -o '"tag_name": *"[^"]*"' \
-    | head -1 \
-    | sed 's/.*"\([^"]*\)"/\1/')
+if ! tag=$(printf '%s' "$release_json" | /usr/bin/plutil -extract tag_name raw -expect string -o - -); then
+    echo "✗ Could not read the latest release tag." >&2
+    exit 1
+fi
 
 version="${tag#v}"
+if ! [[ "$version" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+    echo "✗ The terminal installer requires a Developer ID signed and notarized release (1.0 or later). Latest release: ${tag}." >&2
+    echo "  Download in your browser: https://github.com/${REPO}/releases/latest" >&2
+    echo "  Or use Homebrew once the tap's cask leaves quarantine intact." >&2
+    exit 1
+fi
+
+if [ ! -w "${INSTALL_DIR}" ]; then
+    echo "✗ ${INSTALL_DIR} is not writable. Run the installer from an account that can write to it." >&2
+    exit 1
+fi
+
+asset_url=$(printf '%s\n' "$release_json" \
+    | grep -o '"browser_download_url": *"https://[^"]*\.zip"' \
+    | sed -n '1s/.*"\(https[^"]*\)"/\1/p') || true
 
 if [ -z "$asset_url" ]; then
     echo "✗ Could not find a .zip asset in the latest release."
@@ -67,14 +61,19 @@ if [ ! -d "$tmpdir/${APP_NAME}" ]; then
     exit 1
 fi
 
+echo "→ Checking Gatekeeper assessment…"
+if ! assessment=$(LC_ALL=C /usr/sbin/spctl --assess --type execute --verbose "$tmpdir/${APP_NAME}" 2>&1) \
+    || ! grep -Fxq 'source=Notarized Developer ID' <<< "$assessment"; then
+    echo "✗ ${APP_NAME} did not pass Gatekeeper as a notarized Developer ID app. Aborting." >&2
+    printf '%s\n' "$assessment" >&2
+    exit 1
+fi
+
 if [ -d "${INSTALL_DIR}/${APP_NAME}" ]; then
     echo "→ Replacing existing ${INSTALL_DIR}/${APP_NAME}…"
-    rm -rf "${INSTALL_DIR}/${APP_NAME}"
+    rm -rf "${INSTALL_DIR:?}/${APP_NAME:?}"
 fi
 cp -R "$tmpdir/${APP_NAME}" "${INSTALL_DIR}/"
-
-echo "→ Removing Gatekeeper quarantine…"
-xattr -dr com.apple.quarantine "${INSTALL_DIR}/${APP_NAME}" 2>/dev/null || true
 
 echo "→ Registering with LaunchServices…"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \

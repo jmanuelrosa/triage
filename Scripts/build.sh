@@ -62,8 +62,13 @@ mkdir -p "${BUNDLE}/Contents/MacOS"
 cp "${binary}" "${BUNDLE}/Contents/MacOS/${EXECUTABLE}"
 cp Resources/Info.plist "${BUNDLE}/Contents/Info.plist"
 
-# 4. Ad-hoc sign so LaunchServices doesn't reject us. Replaced by Developer ID
-#    signing once notarization is enabled (see docs/release.md).
+if [ -n "${TRIAGE_RELEASE_VERSION:-}" ]; then
+    plist="${BUNDLE}/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${TRIAGE_RELEASE_VERSION}" "$plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${TRIAGE_BUILD_NUMBER}" "$plist"
+fi
+
+# Ad-hoc sign so LaunchServices accepts local builds.
 codesign --force --sign - "${BUNDLE}"
 
 echo

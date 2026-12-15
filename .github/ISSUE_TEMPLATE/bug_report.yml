@@ -96,8 +96,8 @@ body:
       label: How was Triage installed?
       options:
         - Homebrew Cask
-        - install.sh (curl|bash)
-        - DMG download
+        - install.sh (notarized release)
+        - ZIP or DMG download
         - Built from source
     validations:
       required: true

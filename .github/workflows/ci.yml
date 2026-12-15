@@ -40,6 +40,7 @@ jobs:
               - 'Package.swift'
               - 'Package.resolved'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/release.yml'
             web:
               - 'web/**'
               - '.github/workflows/ci.yml'
@@ -72,9 +73,10 @@ jobs:
       - name: Run tests
         run: swift test --enable-test-discovery
 
+      - name: Test release versioning
+        run: python3 Scripts/test-next-release.py
+
       - name: Build .app bundle (release config, native arch)
-        # Smoke-checks Scripts/build.sh on every PR so a broken release
-        # pipeline doesn't first surface at tag-push time.
         run: ./Scripts/build.sh release
 
       - name: Verify binary launches

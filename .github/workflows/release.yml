@@ -1,147 +1,227 @@
 name: Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Tag to build (e.g. v0.1.0). Used only for manual runs."
-        required: true
 
-permissions:
-  contents: write
+permissions: {}
 
-# Never cancel a release mid-flight; just prevent a tag push and a manual
-# workflow_dispatch for the same version from racing each other.
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
   build:
-    # macos-14 ships Xcode 15 / Swift 5.10, but Package.swift declares
-    # `swift-tools-version:6.2`. macos-26 (matching ci.yml) ships an Xcode
-    # whose toolchain understands 6.2, so SwiftPM no longer refuses the
-    # manifest at build start.
+    name: Test and package release
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      previous: ${{ steps.version.outputs.previous }}
+      artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Resolve version from tag
+      - name: Calculate the next version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            ref="${{ inputs.tag }}"
-          else
-            ref="${GITHUB_REF#refs/tags/}"
-          fi
-          version="${ref#v}"
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
-          echo "TAG=v${version}" >> "$GITHUB_ENV"
-
-      - name: Build universal Triage.app
-        run: UNIVERSAL=1 ./Scripts/build.sh release
-
-      - name: Verify Info.plist version matches tag
-        run: |
-          plist_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Triage.app/Contents/Info.plist)
-          if [ "$plist_version" != "$VERSION" ]; then
-            echo "::error ::Tag $TAG but Info.plist CFBundleShortVersionString is $plist_version. Bump the plist before tagging."
-            exit 1
-          fi
-
-      - name: Verify universal binary
-        run: |
-          archs=$(lipo -archs Triage.app/Contents/MacOS/triage)
-          echo "Built archs: $archs"
-          for required in arm64 x86_64; do
-            if ! echo "$archs" | grep -qw "$required"; then
-              echo "::error ::Binary missing $required slice (have: $archs)"
-              exit 1
-            fi
-          done
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+            python3 Scripts/next-release.py >> "$GITHUB_OUTPUT"
 
       - name: Run tests
-        run: swift test
-
-      - name: Package ZIP
-        run: ditto -c -k --keepParent Triage.app "Triage-${VERSION}.zip"
-
-      - name: Install create-dmg
-        run: brew install create-dmg
-
-      - name: Package DMG
         run: |
-          create-dmg \
-            --volname "Triage ${VERSION}" \
-            --window-size 540 380 \
-            --icon-size 100 \
-            --icon "Triage.app" 140 180 \
-            --app-drop-link 400 180 \
-            --no-internet-enable \
-            "Triage-${VERSION}.dmg" \
-            Triage.app
+          python3 Scripts/test-next-release.py
+          swift test
 
-      - name: Generate SHA256SUMS
-        run: shasum -a 256 "Triage-${VERSION}.zip" "Triage-${VERSION}.dmg" > SHA256SUMS.txt
+      - name: Install Gitleaks
+        run: brew install gitleaks
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ env.TAG }}
-          name: Triage ${{ env.TAG }}
-          files: |
-            Triage-${{ env.VERSION }}.zip
-            Triage-${{ env.VERSION }}.dmg
-            SHA256SUMS.txt
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(env.VERSION, '-beta') || contains(env.VERSION, '-rc') || contains(env.VERSION, '-alpha') }}
-          body: |
-            > **Beta — unsigned build.** Gatekeeper will warn the first time you launch the app. The Homebrew Cask and `install.sh` paths strip the quarantine attribute automatically; if you use the DMG directly, right-click the app and choose *Open* the first time.
-
-            See `SHA256SUMS.txt` for artifact hashes.
-
-      # Bumps jmanuelrosa/homebrew-tap's Casks/triage.rb so `brew upgrade --cask
-      # triage` picks up this version without a manual edit. Skipped on
-      # pre-releases (-beta/-rc/-alpha) since the cask has a single version
-      # field and we don't want to push every brew user onto a beta.
-      - name: Update Homebrew cask
-        if: ${{ !contains(env.VERSION, '-beta') && !contains(env.VERSION, '-rc') && !contains(env.VERSION, '-alpha') }}
+      - name: Build and verify ZIP and DMG
         env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          set -euo pipefail
+          TAG: ${{ steps.version.outputs.tag }}
+        run: ./Scripts/release.sh --adhoc "${TAG#v}"
 
-          # 1. Pull the ZIP SHA out of SHA256SUMS.txt (format: "<sha>  Triage-X.Y.Z.zip").
-          zip_sha=$(grep "Triage-${VERSION}.zip" SHA256SUMS.txt | awk '{print $1}')
-          if [ -z "$zip_sha" ]; then
-            echo "::error ::Could not find ZIP SHA in SHA256SUMS.txt"
+      - name: Upload release files
+        id: archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: triage-release-${{ github.run_attempt }}
+          path: |
+            build/distribution/Triage-*.zip
+            build/distribution/Triage-*.dmg
+            build/distribution/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    outputs:
+      zip_sha256: ${{ steps.checksums.outputs.zip_sha256 }}
+    steps:
+      - name: Check release environment
+        env:
+          RELEASES_ENABLED: ${{ vars.RELEASES_ENABLED }}
+        run: |
+          if [[ "$RELEASES_ENABLED" != true ]]; then
+            echo '::error::Configure the release environment before enabling publication.'
             exit 1
           fi
 
-          # 2. Clone the tap over HTTPS with the token in the URL. Shallow clone
-          #    is fine — we only need to rewrite one file on the tip.
-          git clone --depth 1 \
-            "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/jmanuelrosa/homebrew-tap.git" \
-            tap
-          cd tap
+      - name: Download this run's release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ runner.temp }}/triage-release
+          digest-mismatch: error
 
-          # 3. Rewrite version + sha256 in Casks/triage.rb. The rest of the file
-          #    is templated by `version`, so no other edits needed.
-          sed -i.bak -E "s/^  version \".*\"$/  version \"${VERSION}\"/" Casks/triage.rb
-          sed -i.bak -E "s/^  sha256 \".*\"$/  sha256 \"${zip_sha}\"/" Casks/triage.rb
-          rm Casks/triage.rb.bak
+      - name: Verify the ZIP and DMG checksums
+        id: checksums
+        working-directory: ${{ runner.temp }}/triage-release
+        shell: bash
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          version="${TAG#v}"
+          sums=$(sha256sum "Triage-$version.zip" "Triage-$version.dmg")
+          printf '%s\n' "$sums" | diff -u SHA256SUMS.txt -
+          printf 'zip_sha256=%s\n' "${sums%% *}" >> "$GITHUB_OUTPUT"
 
-          # 4. Commit + push as the bot. Idempotent: if the file already matches
-          #    (e.g. workflow_dispatch re-run of the same tag), exit cleanly
-          #    rather than failing on "nothing to commit."
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/triage.rb
-          if git diff --staged --quiet; then
-            echo "::notice ::Cask already at v${VERSION} with sha ${zip_sha}; nothing to commit."
+      - name: Publish on the build commit
+        working-directory: ${{ runner.temp }}/triage-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+        run: |
+          existing_release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .tag_name')
+          if [[ -n "$existing_release" ]]; then
+            echo '::error::A release already exists for this version.'
+            exit 1
+          fi
+          # Reserve the tag atomically so publishing cannot pick up a concurrently created tag.
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          version="${TAG#v}"
+          args=(--generate-notes)
+          if [[ -n "$PREVIOUS" ]]; then
+            args+=(--notes-start-tag "$PREVIOUS")
+          fi
+          gh release create "$TAG" "Triage-$version.zip" "Triage-$version.dmg" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Triage $TAG" --latest "${args[@]}" \
+            --notes 'This build is ad-hoc signed and not notarized. macOS may block first launch, including after Homebrew installation. Verify the download with SHA256SUMS.txt.'
+
+  homebrew:
+    name: Open Homebrew cask PR
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: homebrew-tap
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+      TAP: ${{ github.repository_owner }}/homebrew-tap
+    steps:
+      - name: Check that the release is still current
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [[ "$TAG" == "$latest" ]]; then
+            echo 'update=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping the tap update for $TAG; $latest is already published."
+          fi
+
+      - name: Create a tap-scoped token
+        if: steps.current.outputs.update == 'true'
+        id: tap-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Propose the cask update
+        if: steps.current.outputs.update == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+          ZIP_SHA256: ${{ needs.publish.outputs.zip_sha256 }}
+        run: |
+          [[ "$TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && "$ZIP_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          version="${TAG#v}"
+          branch="ci/triage-$TAG"
+          title="ci(cask): update triage to $version"
+          cask="$RUNNER_TEMP/triage.rb"
+          base=$(gh repo view "$TAP" --json defaultBranchRef --jq .defaultBranchRef.name)
+          existing=$(gh pr list --repo "$TAP" --head "$branch" --base "$base" --state all \
+            --json url,state --jq '.[] | select(.state == "OPEN" or .state == "MERGED") | .url')
+          if [[ -n "$existing" ]]; then
+            printf '%s\n' "$existing"
             exit 0
           fi
-          git commit -m "triage: bump to v${VERSION}"
-          git push origin main
+
+          ref=$(gh api "repos/$TAP/git/matching-refs/heads/$branch" |
+            jq -r --arg ref "refs/heads/$branch" '.[] | select(.ref == $ref) | .ref')
+          if [[ -z "$ref" ]]; then
+            base_sha=$(gh api "repos/$TAP/git/ref/heads/$base" --jq .object.sha)
+            gh api "repos/$TAP/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" --silent
+          fi
+
+          metadata=$(gh api "repos/$TAP/contents/Casks/triage.rb?ref=$branch")
+          current_sha=$(jq -r '.sha' <<< "$metadata")
+          jq -r '.content' <<< "$metadata" | base64 --decode > "$cask"
+          python3 - "$cask" "$version" "$ZIP_SHA256" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          path, version, checksum = sys.argv[1:]
+          cask = Path(path).read_text()
+          for name, value in (("version", version), ("sha256", checksum)):
+              cask, count = re.subn(rf'^  {name} "[^"\n]*"$', f'  {name} "{value}"', cask, flags=re.M)
+              if count != 1:
+                  sys.exit(f"Expected exactly one {name} in the Triage cask.")
+
+          cask = re.sub(
+              r'\n  # Triage is unsigned during beta\.[^\n]*\n(?:  #[^\n]*\n)*'
+              r'  postflight do\n    system_command "/usr/bin/xattr",\n'
+              r' +args: \["-dr", "com\.apple\.quarantine", "#\{appdir\}/Triage\.app"\],\n'
+              r' +sudo: false\n  end\n',
+              '', cask,
+          )
+          if "com.apple.quarantine" in cask:
+              sys.exit("Remove the unrecognized quarantine override in the tap cask before proceeding.")
+          Path(path).write_text(cask)
+          PY
+
+          if [[ "$current_sha" != "$(git hash-object "$cask")" ]]; then
+            content=$(base64 --wrap=0 "$cask")
+            gh api --method PUT "repos/$TAP/contents/Casks/triage.rb" --silent \
+              -f message="$title" -f branch="$branch" -f sha="$current_sha" -f content="$content"
+          fi
+          gh pr create --repo "$TAP" --head "$branch" --base "$base" --title "$title" \
+            --body "Install the ZIP from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG. The cask verifies the ZIP checksum and leaves quarantine intact."

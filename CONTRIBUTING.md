@@ -64,11 +64,11 @@ Tests/
                      # you're testing in the file name.
 Scripts/
   build.sh           # Compile + bundle + sign.
-  install.sh         # End-user installer (curl|bash).
-  release.sh         # Maintainer release helper.
+  install.sh         # Installer for notarized releases.
+  release.sh         # Build and verify local release artifacts.
 .github/workflows/
   ci.yml             # Tests on every push + PR.
-  release.yml        # Tag-driven release pipeline.
+  release.yml        # Manually triggered releases from main.
 ```
 
 ## Conventions

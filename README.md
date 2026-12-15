@@ -108,43 +108,32 @@ A live, fuller example with Chrome multi-profile is at [`config.example.yaml`](.
 
 ## ⬇️ Installation
 
-> **Beta — unsigned builds.** Triage is not yet code-signed with an Apple Developer ID, so Gatekeeper would normally refuse to launch it. The Homebrew Cask and `install.sh` paths strip the quarantine attribute automatically. If you download the DMG directly, you'll need to right-click the app and choose *Open* the first time.
+> Public 0.x ZIP and DMG builds are ad-hoc signed and not notarized. Gatekeeper may block first launch. Leave quarantine intact.
 
-Requires macOS 13 or later. Universal binary — runs on both Apple Silicon and Intel.
+Requires macOS 13 or later. Release builds run on both Apple Silicon and Intel.
 
-### Option 1: Homebrew (recommended)
+### Option 1: Homebrew
 
 ```sh
 brew install --cask jmanuelrosa/tap/triage
 ```
 
-Updates ride the same channel: `brew upgrade --cask triage` once a new release is out.
+Update with `brew upgrade --cask triage` when a new cask is available.
+The legacy cask does not preserve quarantine.
+Use a browser download until the tap is updated to leave quarantine intact.
+Gatekeeper may then block the first launch of a 0.x build installed with Homebrew.
 
-### Option 2: curl | bash
+### Option 2: Browser download
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/jmanuelrosa/triage/main/Scripts/install.sh | bash
-```
+1. In your browser, download the ZIP or DMG from the [latest release](https://github.com/jmanuelrosa/triage/releases/latest).
+2. Open the download and move `Triage.app` to `/Applications`.
+3. Open `Triage.app`. If Gatekeeper blocks a 0.x build, leave quarantine intact and build from reviewed source instead.
 
-This script downloads the latest release ZIP, copies `Triage.app` to `/Applications`, strips the Gatekeeper quarantine, registers with LaunchServices, and launches the app. Inspect it before running if you'd like:
+### Option 3: Terminal installer (1.0 or later)
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/jmanuelrosa/triage/main/Scripts/install.sh -o install.sh
-less install.sh
-bash install.sh
-```
-
-### Option 3: DMG download
-
-1. Download `Triage-<version>.dmg` from the [latest release](https://github.com/jmanuelrosa/triage/releases/latest).
-2. Open it, drag `Triage.app` to `/Applications`.
-3. **First launch only:** right-click `Triage.app` → *Open* (Gatekeeper dialog → click *Open*). After that, normal launches work without prompting.
-
-   If you'd rather strip the quarantine attribute up front:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Triage.app
-   ```
+You can inspect [`Scripts/install.sh`](./Scripts/install.sh) now.
+It does not install 0.x releases.
+It requires a Developer ID signed and notarized release and checks the extracted app with Gatekeeper before installing it.
 
 ### Option 4: Build from source
 
@@ -161,7 +150,7 @@ open /Applications/Triage.app
 
 Requires Xcode Command Line Tools (`xcode-select --install`); the full Xcode is **not** needed.
 
-> Source builds produce a binary for *your* arch only (arm64 or x86_64). The Homebrew/DMG/`install.sh` channels ship a universal binary built in CI on a machine with full Xcode — use those if you need to install on the other architecture.
+> Source builds produce a binary for *your* architecture only (arm64 or x86_64). Download a release build if you need a universal binary.
 
 ### After installing — set as default browser
 
@@ -220,7 +209,7 @@ Beta. The author daily-drives it on macOS 26 (Apple Silicon). Specifically:
 
 - ✅ All core features (rule matching, Chrome profiles, fallback, watcher, menu bar) implemented and tested (66 unit tests).
 - ✅ No dock icon, no flash on launch.
-- ⚠️ No code-signed/notarized release — you build from source. Gatekeeper will warn the first time.
+- ⚠️ Public 0.x releases are ad-hoc signed and not notarized.
 - ⚠️ No auto-update.
 
 If you're using it and hit something rough, please file an issue.

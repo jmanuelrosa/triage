@@ -7,6 +7,7 @@
 
 # Built app bundle (rebuild via Scripts/build.sh)
 Triage.app/
+build/distribution/
 
 # Logs
 *.log
