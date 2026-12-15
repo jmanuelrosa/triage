@@ -179,9 +179,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // our explicit `isEnabled` assignments survive each menu-open cycle.
         menu.autoenablesItems = false
 
-        // Header: read CFBundleShortVersionString from Info.plist so this stays
-        // in sync with Scripts/release.sh's plist bump (no hardcoded version).
-        // Falls back to just "Triage" if the key is missing rather than crashing.
         // Rendered at the small system font size to visually demote it from the
         // action items below.
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
