@@ -8,11 +8,11 @@ Triage runs as the system default browser handler. Every URL you click on macOS 
 - Redirect the user to a phishing/malicious origin instead of the intended browser
 - Persist arbitrary code via tampering with `~/.config/triage/config.yaml` or the bundle on disk
 
-We take reports in this area seriously, even when Triage is in beta and unsigned.
+We take reports in this area seriously, including for beta releases.
 
 ## Supported versions
 
-Triage is pre-1.0. Only the **latest released version** receives security fixes. There is no LTS branch.
+Only the **latest released version** receives security fixes. There is no LTS branch.
 
 | Version    | Supported          |
 | ---------- | ------------------ |
@@ -48,7 +48,7 @@ We don't currently run a bug bounty. If you'd like attribution, mention that in 
 
 Reports about the following will be closed without action:
 
-- **macOS Gatekeeper warnings on unsigned downloads.** Triage is intentionally unsigned during beta; this is expected behavior, not a vulnerability. The `install.sh` and Homebrew Cask paths strip the quarantine attribute on the user's behalf and that's by design.
+- **Expected macOS Gatekeeper warnings or blocks on 0.x downloads.** Public 0.x ZIP and DMG builds are ad-hoc signed and not notarized. Leave quarantine intact.
 - **Path traversal in `~/.config/triage/config.yaml`.** This file is user-authored and trusted by definition.
 - **Generic missing-hardening reports** (no PIE, no stack canaries, etc.) without a concrete exploit.
 - **Issues in third-party browsers Triage launches.** Report those upstream (Chrome, Helium, etc.).
@@ -65,9 +65,10 @@ If you spot a malicious dependency or a Socket/Dependabot alert that we appear t
 
 ## Hardening checklist (for our reference)
 
-Items below are tracked but may not all ship in v1:
+Releases starting at 1.0 require Apple Developer ID signing and notarization. The terminal installer refuses to replace an app unless Gatekeeper accepts the extracted bundle as a notarized Developer ID app.
 
-- [ ] Apple Developer ID code signing + notarization
+Other hardening items may not all ship in v1:
+
 - [ ] Reproducible builds (deterministic timestamps in the bundle)
 - [ ] Sparkle EdDSA-signed update channel
 - [ ] Sandboxed config parsing (currently runs in-process)

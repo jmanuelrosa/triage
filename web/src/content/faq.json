@@ -52,11 +52,11 @@
   {
     "id": "how-do-i-install-triage",
     "question": "How do I install Triage?",
-    "answerHtml": "Recommended: <code>brew install --cask jmanuelrosa/tap/triage</code>. Homebrew handles the Gatekeeper quarantine and updates via <code>brew upgrade --cask triage</code>. You can also use the curl install script, download the DMG from GitHub Releases, or build from source."
+    "answerHtml": "Download the ZIP or DMG in your browser from <a href=\"https://github.com/jmanuelrosa/triage/releases/latest\">GitHub Releases</a>, or use <code>brew install --cask jmanuelrosa/tap/triage</code>. Use the browser until the tap updates its legacy cask to leave quarantine intact. Update the cask with <code>brew upgrade --cask triage</code>."
   },
   {
     "id": "is-triage-code-signed-and-notarized",
     "question": "Is Triage code-signed and notarized?",
-    "answerHtml": "Not yet — v0.1.1 ships unsigned. Homebrew users get the quarantine attribute stripped automatically. DMG users need to right-click Triage.app and choose Open the first time. Code signing and notarization are on the roadmap before the 1.0 release."
+    "answerHtml": "Public 0.x ZIP and DMG builds are ad-hoc signed and not notarized. Gatekeeper may block first launch. Releases starting at 1.0 require Developer ID signing and Apple notarization."
   }
 ]
